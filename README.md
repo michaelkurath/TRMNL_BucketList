@@ -59,7 +59,7 @@ docker run --rm -v "$PWD:/plugin" trmnl/trmnlp lint
 python3 scripts/trmnlp_qa.py
 ```
 
-The GitHub Actions workflow runs the same tests when source or test files change. It checks toggle representations, empty/all-completed states, Focus mode, and item limits, and generates OG/X/portrait screenshots for 5-item, 12-item, 25-item, and long-text lists. A test-only capture hook waits for `TRMNL_PLUGINS_READY` before TRMNLP captures the PNG and records visible-item geometry; the suite rejects rows outside the layout. This hook is not recipe markup and does not change the framework. Screenshot generation is followed by manual visual review; a green workflow does not itself certify visual quality. Artifacts remain available for 30 days.
+The GitHub Actions workflow runs the same tests when source or test files change. It checks toggle representations, empty/all-completed states, Focus mode, and item limits, and generates OG/X/portrait screenshots for 5-item, 12-item, 25-item, and long-text lists. TRMNLP settles the framework layout before taking a screenshot. A test-only capture hook records visible-item geometry at capture size; the suite rejects rows outside the layout. This hook is not recipe markup and does not change the framework. Screenshot generation is followed by manual visual review; a green workflow does not itself certify visual quality. Artifacts remain available for 30 days.
 
 Import the latest GitHub version into TRMNL before saving changes in its editor: exporting a stale TRMNL copy can overwrite newer repository templates.
 
