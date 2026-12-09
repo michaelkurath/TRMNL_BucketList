@@ -38,9 +38,15 @@ def stop():
 
 def start(mode, show, items, limit=12):
     stop()
-    CONFIG.write_text(json.dumps({'watch': False, 'transform_runtime': 'disabled', 'custom_fields': {
+    config = {'watch': False, 'transform_runtime': 'disabled', 'custom_fields': {
         'list_title': 'Bucket List', 'display_mode': mode, 'show_completed': show,
-        'bucket_items': items, 'max_items': limit}}))
+        'bucket_items': items, 'max_items': limit}}
+    if not items.strip():
+        # TRMNLP substitutes settings.yml's demo items for blank form values.
+        # Override the rendered variable so this fixture reaches the empty state.
+        config['variables'] = {'trmnl': {'plugin_settings': {
+            'custom_fields_values': {'bucket_items': items}}}}
+    CONFIG.write_text(json.dumps(config))
     subprocess.run(['docker', 'run', '--rm', '-d', '--name', 'bucketlist-qa', '-p', '4567:4567',
                     '-v', f'{Path.cwd()}:/plugin', '-e', 'RUBYOPT=-r/plugin/scripts/trmnlp_wait.rb',
                     'trmnl/trmnlp', 'serve', '--bind', '0.0.0.0'], check=True)
@@ -98,7 +104,7 @@ try:
     for mode in ('list', 'focus'):
         start(mode, False, '  \n   ')
         for view in VIEWS:
-            assert 'Add your first item' in html(view)
+            assert 'Add your first item' in html(view), (mode, view)
             checks.append(f'empty {mode}: {view}')
 
     start('focus', False, MIXED)
