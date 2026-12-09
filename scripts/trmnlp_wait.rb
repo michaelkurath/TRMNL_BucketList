@@ -1,14 +1,11 @@
-# TRMNLP's PNG capture waits for page/fonts, but not the asynchronous framework
-# layout pass. Wait for the framework's own completion flag before capturing.
+# Capture layout geometry after TRMNLP has settled and scaled the page.
 # Loaded only by the QA runner; never uploaded as recipe markup.
 require 'json'
 
 module BucketListReadyCapture
   def capture(driver)
-    Selenium::WebDriver::Wait.new(timeout: 30).until do
-      driver.execute_script('return window.TRMNL_PLUGINS_READY === true')
-    end
-    driver.execute_async_script('const done = arguments[arguments.length - 1]; requestAnimationFrame(() => requestAnimationFrame(done));')
+    # TRMNLP 0.34.1+ settles the page and freezes timers before capture,
+    # including requestAnimationFrame. An async frame callback cannot finish here.
     metrics = driver.execute_script(<<~JS)
       const layout = document.querySelector('.layout');
       const bounds = layout.getBoundingClientRect();

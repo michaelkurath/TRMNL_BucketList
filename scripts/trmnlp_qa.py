@@ -32,29 +32,47 @@ OUT.mkdir(exist_ok=True)
 CONFIG = Path('.trmnlp.yml')
 ORIGINAL = CONFIG.read_bytes()
 checks = []
+container_id = None
+preview_url = None
 
 def stop():
-    subprocess.run(['docker', 'stop', 'bucketlist-qa'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    global container_id
+    if container_id is not None:
+        subprocess.run(['docker', 'rm', '--force', container_id],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        container_id = None
 
 def start(mode, show, items, limit=12):
+    global container_id, preview_url
     stop()
-    CONFIG.write_text(json.dumps({'watch': False, 'transform_runtime': 'disabled', 'custom_fields': {
+    config = {'watch': False, 'transform_runtime': 'disabled', 'custom_fields': {
         'list_title': 'Bucket List', 'display_mode': mode, 'show_completed': show,
-        'bucket_items': items, 'max_items': limit}}))
-    subprocess.run(['docker', 'run', '--rm', '-d', '--name', 'bucketlist-qa', '-p', '4567:4567',
-                    '-v', f'{Path.cwd()}:/plugin', '-e', 'RUBYOPT=-r/plugin/scripts/trmnlp_wait.rb',
-                    'trmnl/trmnlp', 'serve', '--bind', '0.0.0.0'], check=True)
+        'bucket_items': items, 'max_items': limit}}
+    if not items.strip():
+        # TRMNLP substitutes settings.yml's demo items for blank form values.
+        # Override the rendered variable so this fixture reaches the empty state.
+        config['variables'] = {'trmnl': {'plugin_settings': {
+            'custom_fields_values': {'bucket_items': items}}}}
+    CONFIG.write_text(json.dumps(config))
+    # Let Docker allocate a fresh loopback port and track only our own container.
+    container_id = subprocess.check_output(
+        ['docker', 'run', '--rm', '-d', '-p', '127.0.0.1::4567',
+         '-v', f'{Path.cwd()}:/plugin', '-e', 'RUBYOPT=-r/plugin/scripts/trmnlp_wait.rb',
+         'trmnl/trmnlp', 'serve', '--bind', '0.0.0.0'], text=True).strip()
+    host_port = subprocess.check_output(
+        ['docker', 'port', container_id, '4567/tcp'], text=True).strip()
+    preview_url = f'http://{host_port}'
     for _ in range(60):
         try:
-            with urlopen('http://127.0.0.1:4567/data', timeout=2):
+            with urlopen(f'{preview_url}/data', timeout=2):
                 return
         except Exception:
             time.sleep(1)
-    subprocess.run(['docker', 'logs', 'bucketlist-qa'])
+    subprocess.run(['docker', 'logs', container_id])
     raise RuntimeError('Preview did not become ready')
 
 def html(view):
-    with urlopen(f'http://127.0.0.1:4567/render/{view}.html', timeout=30) as r:
+    with urlopen(f'{preview_url}/render/{view}.html', timeout=30) as r:
         body = r.read().decode()
     assert 'Liquid error' not in body and 'Liquid syntax error' not in body
     return body
@@ -68,7 +86,7 @@ def render(name, portrait=False):
             continue
         for view in VIEWS:
             params = urlencode(dict(screen_classes=classes, width=width, height=height, color_depth=depth))
-            with urlopen(f'http://127.0.0.1:4567/render/{view}.png?{params}', timeout=120) as r:
+            with urlopen(f'{preview_url}/render/{view}.png?{params}', timeout=120) as r:
                 image = r.read()
             assert image[:8] == b'\x89PNG\r\n\x1a\n'
             assert struct.unpack('>II', image[16:24]) == (width, height)
@@ -98,7 +116,7 @@ try:
     for mode in ('list', 'focus'):
         start(mode, False, '  \n   ')
         for view in VIEWS:
-            assert 'Add your first item' in html(view)
+            assert 'Add your first item' in html(view), (mode, view)
             checks.append(f'empty {mode}: {view}')
 
     start('focus', False, MIXED)
